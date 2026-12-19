@@ -159,7 +159,16 @@ a.ab,a.ib,a.btn{text-decoration:none}
 .imgs .add b{font-size:24px;font-weight:400;line-height:1}
 #viewer{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.9);display:none;align-items:center;justify-content:center;padding:12px;overflow:auto}
 #viewer.show{display:flex}
+#viewer .vbar{position:fixed;left:0;right:0;bottom:calc(14px + env(safe-area-inset-bottom));display:flex;gap:10px;justify-content:center;z-index:51}
+#viewer .vbar button{padding:10px 16px;border-radius:999px;background:rgba(255,255,255,.92);color:#222;font-size:14px;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+html.px #viewer .vbar button{border-radius:0;background:var(--pb);border:2px solid var(--edge);box-shadow:3px 3px 0 var(--edge);color:var(--ink)}
+#viewer.long{align-items:flex-start;padding:12px 12px 90px}
+#viewer.long img{max-height:none;height:auto;width:100%;max-width:560px;margin:0 auto}
+
 #viewer img{max-width:100%;max-height:100%;object-fit:contain;border-radius:8px}
+.favb{font-size:22px;color:var(--mut)}.favb.on{color:#e0457b}
+.favc{color:#e0457b}
+.favm{position:absolute;left:-4px;bottom:-4px;font-style:normal;font-size:14px;color:#e0457b;text-shadow:0 0 3px #fff}
 .repobody{white-space:pre-wrap;word-break:break-word;margin:12px 0;line-height:1.75}
 .rlink{cursor:pointer}
 .acts:not(:has(*)){display:none}
@@ -250,7 +259,7 @@ html:not(.px) .px-only-set{display:none!important}
 <input type="file" id="bgFile" accept="image/*" hidden>
 <input type="file" id="repoImg" accept="image/*" multiple hidden>
 <input type="file" id="icoFile" accept="image/*" hidden>
-<div id="viewer" data-act="closeViewer"><img alt=""></div>
+<div id="viewer" data-act="closeViewer"><img alt=""><div class="vbar"><button type="button" data-act="vSave">⬇ 保存到相册</button><button type="button" data-act="vShare">↗ 分享</button><button type="button" data-act="closeViewer">✕</button></div></div>
 <script>
 'use strict';
 const I={
@@ -300,7 +309,7 @@ const cmpNo=(a,b)=>String(a||'').localeCompare(String(b||''),'zh',{numeric:true}
 
 /* ---------- 数据 ---------- */
 function nextNo(){let m=0;state.apps.forEach(a=>{const n=parseInt(String(a.no).replace(/\D+/g,''),10);if(n>m)m=n});return String(m+1)}
-function blankApp(){return{id:uid(),no:'',name:'',price:'',priceNo:'',tags:[],url:'',apk:'',apkUrl:'',account:'',password:'',community:'',qq:'',repo:'',source:'',xhs:'',note:'',icon:'',iconSrc:'',iconTry:0,pinned:false,createdAt:Date.now(),updatedAt:Date.now()}}
+function blankApp(){return{id:uid(),no:'',name:'',price:'',priceNo:'',tags:[],url:'',apk:'',apkUrl:'',account:'',password:'',community:'',qq:'',repo:'',source:'',xhs:'',note:'',icon:'',iconSrc:'',iconTry:0,pinned:false,fav:false,createdAt:Date.now(),updatedAt:Date.now()}}
 function normApp(s){
   const o=Object.assign(blankApp(),s||{});
   o.tags=Array.isArray(o.tags)?o.tags:String(o.tags||'').split(/[,，]/).map(x=>x.trim()).filter(Boolean);
@@ -373,6 +382,7 @@ function filtered(){
   let a=state.apps.slice();const q=ui.q.trim().toLowerCase();const f=ui.filter;
   if(f==='__apk')a=a.filter(s=>s.apk==='有');
   else if(f==='__noapk')a=a.filter(s=>s.apk==='无');
+  else if(f==='__fav')a=a.filter(s=>s.fav);
   else if(f.startsWith('p:'))a=a.filter(s=>s.price===f.slice(2));
   else if(f.startsWith('t:'))a=a.filter(s=>s.tags.includes(f.slice(2)));
   if(q)a=a.filter(s=>['No.'+s.no,s.name,s.price,s.url,s.account,s.community,s.qq,s.repo,s.source,s.xhs,s.note,s.tags.join(' '),s.price+' No.'+s.priceNo].join(' ').toLowerCase().includes(q));
@@ -390,9 +400,10 @@ const priceTag=s=>s.price?`<span class="tag pr ${priceCls(s.price)}">${esc(price
 function nextPriceNo(price,selfId){let m=0;state.apps.forEach(a=>{if(a.price!==price||a.id===selfId)return;const n=parseInt(String(a.priceNo).replace(/\D+/g,''),10);if(n>m)m=n});return String(m+1)}
 function renderList(){
   const ps=pricesOf(),ts=tagsOf();
-  const valid=['__all','__apk','__noapk',...ps.map(p=>'p:'+p),...ts.map(t=>'t:'+t)];
+  const valid=['__all','__fav','__apk','__noapk',...ps.map(p=>'p:'+p),...ts.map(t=>'t:'+t)];
   if(!valid.includes(ui.filter))ui.filter='__all';
   const chips=[['__all','全部 '+state.apps.length]];
+  const nf=state.apps.filter(s=>s.fav).length;if(nf)chips.push(['__fav','♥ 收藏 '+nf]);
   ps.forEach(p=>{const n=state.apps.filter(s=>s.price===p).length;if(n)chips.push(['p:'+p,p+' '+n])});
   const na=state.apps.filter(s=>s.apk==='有').length;if(na)chips.push(['__apk','有APK '+na]);
   const nn=state.apps.filter(s=>s.apk==='无').length;if(nn)chips.push(['__noapk','无APK '+nn]);
@@ -420,7 +431,7 @@ function renderListBody(){
   if(!a.length){el.innerHTML=`<div class="empty">${state.apps.length?'没有符合条件的小手机':'还没有记录<br>点右下角 ＋ 添加第一个小手机'}</div>`;return}
   if(state.settings.layout==='grid'){el.innerHTML='<div class="grid">'+a.map(tileHtml).join('')+'</div>';return}
   el.innerHTML=a.map(s=>`<div class="card" data-act="detail" data-id="${s.id}">
-      <div class="r1">${s.icon?`<img class="cico" src="${esc(s.icon)}" alt="">`:''}${noBadge(s)}<div class="name">${s.pinned?'<span style="color:var(--pri)">📌</span> ':''}${esc(s.name||'（未命名）')}</div>${priceTag(s)}</div>
+      <div class="r1">${s.icon?`<img class="cico" src="${esc(s.icon)}" alt="">`:''}${noBadge(s)}<div class="name">${s.pinned?'<span style="color:var(--pri)">📌</span> ':''}${s.fav?'<span class="favc">♥</span> ':''}${esc(s.name||'（未命名）')}</div>${priceTag(s)}</div>
       ${s.note?`<div class="note1">${esc(s.note)}</div>`:''}
       ${(s.apk||s.tags.length||s.source)?`<div class="meta">${apkTag(s)}${s.tags.map(t=>`<span class="tag">#${esc(t)}</span>`).join('')}${s.source?`<span class="tag g">来源 · ${esc(s.source)}</span>`:''}</div>`:''}
       <div class="acts">
@@ -476,7 +487,7 @@ async function pumpIcons(){
 }
 function tileHtml(s){
   return`<div class="tile" data-act="detail" data-id="${s.id}"${s.no?` data-no="NO.${esc(s.no)}"`:''}>
-    ${icoHtml(s,`${s.apk==='有'?'<i class="dot ok"></i>':''}${s.pinned?'<i class="pinm">📌</i>':''}`)}
+    ${icoHtml(s,`${s.apk==='有'?'<i class="dot ok"></i>':''}${s.pinned?'<i class="pinm">📌</i>':''}${s.fav?'<i class="favm">♥</i>':''}`)}
     <div class="tn">${esc(s.name||'（未命名）')}</div>
     <div class="tb"><span class="tbno">${s.no?'No.'+esc(s.no):''}${s.no&&s.price?' · ':''}</span>${s.price?`<span class="${priceCls(s.price)}">${esc(priceLabel(s))}</span>`:''}${!s.no&&!s.price?'&nbsp;':''}</div></div>`;
 }
@@ -495,7 +506,7 @@ function renderDetail(){
   const s=state.apps.find(x=>x.id===ui.id);if(!s){ui.view='list';return render()}
   $('#app').innerHTML=`
   <div class="top"><button class="ib" data-act="back">${I.back}</button><div class="title">${s.no?'No.'+esc(s.no):'详情'}</div>
-    <button class="ib" data-act="edit">${I.edit}</button><button class="ib" data-act="del">${I.trash}</button></div>
+    <button class="ib favb ${s.fav?'on':''}" data-act="favTog" title="收藏">${s.fav?'♥':'♡'}</button><button class="ib" data-act="edit">${I.edit}</button><button class="ib" data-act="del">${I.trash}</button></div>
   <div class="icoEdit">${icoHtml(s)}<div style="flex:1;min-width:0"><div class="r1" style="align-items:center"><div class="big" style="flex:1">${esc(s.name||'（未命名）')}</div><button class="ib" data-act="copyf" data-f="name">${I.copy}</button></div>
     <div class="btns">${s.url?`<button class="btn" data-act="icoFetch" style="padding:4px 10px;font-size:12.5px">${s.icon&&s.iconSrc==='auto'?'重新读取图标':'读取网址图标'}</button>`:''}<button class="btn" data-act="icoPick" style="padding:4px 10px;font-size:12.5px">自定义</button></div></div></div>
   <div>${s.pinned?'<span class="tag">📌 置顶</span>':''}${priceTag(s)}${apkTag(s)}${s.tags.map(t=>`<span class="tag">#${esc(t)}</span>`).join('')}</div>
@@ -686,21 +697,24 @@ function renderWipEdit(){
 }
 
 /* ---------- Repo ---------- */
-function blankRepo(appId){return{id:uid(),title:'',appId:appId||'',appName:'',date:today(),rating:'',content:'',images:[],createdAt:Date.now(),updatedAt:Date.now()}}
+function blankRepo(appId){return{id:uid(),title:'',appId:appId||'',appName:'',price:'',date:today(),rating:'',content:'',images:[],createdAt:Date.now(),updatedAt:Date.now()}}
 function normRepo(o){o=Object.assign(blankRepo(),o||{});if(!Array.isArray(o.images))o.images=[];o.rating=o.rating?String(o.rating):'';if(!o.id)o.id=uid();return o}
 const repoApp=r=>r.appId?state.apps.find(a=>a.id===r.appId):null;
 function repoAppName(r){const a=repoApp(r);return a?(a.name||'No.'+a.no):(r.appName||'')}
 const stars=n=>{n=+n||0;return n?`<span class="stars">${'★'.repeat(n)}${'☆'.repeat(5-n)}</span>`:''};
+const repoCat=r=>{const a=repoApp(r);return a?(a.price||''):(r.price||'')};
 function repoFiltered(){
   let a=state.repos.slice();const q=ui.qr.trim().toLowerCase();
-  if(ui.rf!=='__all')a=a.filter(r=>repoAppName(r)===ui.rf);
-  if(q)a=a.filter(r=>[r.title,repoAppName(r),r.content,r.date].join(' ').toLowerCase().includes(q));
+  if(ui.rf==='__none')a=a.filter(r=>!repoCat(r));else if(ui.rf!=='__all')a=a.filter(r=>repoCat(r)===ui.rf);
+  if(q)a=a.filter(r=>[r.title,repoAppName(r),repoCat(r),r.content,r.date].join(' ').toLowerCase().includes(q));
   a.sort((x,y)=>String(y.date).localeCompare(String(x.date))||(y.createdAt-x.createdAt));return a;
 }
 function renderRepoList(){
-  const names=[...new Set(state.repos.map(repoAppName).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh'));
-  if(ui.rf!=='__all'&&!names.includes(ui.rf))ui.rf='__all';
-  const chips=[['__all','全部 '+state.repos.length],...names.map(n=>[n,n+' '+state.repos.filter(r=>repoAppName(r)===n).length])];
+  const cats=pricesOf().filter(p=>state.repos.some(r=>repoCat(r)===p));
+  state.repos.forEach(r=>{const c=repoCat(r);if(c&&!cats.includes(c))cats.push(c)});
+  const nNone=state.repos.filter(r=>!repoCat(r)).length;
+  if(ui.rf!=='__all'&&!(cats.includes(ui.rf)||(ui.rf==='__none'&&nNone)))ui.rf='__all';
+  const chips=[['__all','全部 '+state.repos.length],...cats.map(n=>[n,n+' '+state.repos.filter(r=>repoCat(r)===n).length])];if(nNone&&cats.length)chips.push(['__none','未分类 '+nNone]);
   const ni=state.repos.reduce((s,r)=>s+r.images.length,0);
   $('#app').innerHTML=`${topBar()}${secTabs()}
   <div class="sum">${state.repos.length} 篇 Repo${ni?` · ${ni} 张图`:''}</div>
@@ -730,7 +744,7 @@ function renderRepoDetail(){
   <div>${n?(a?`<button class="tag rlink" data-act="detail" data-id="${a.id}">📱 ${esc(n)} ›</button>`:`<span class="tag">📱 ${esc(n)}</span>`):''}${r.date?`<span class="tag g">${esc(r.date)}</span>`:''}${stars(r.rating)}</div>
   ${r.content?`<div class="repobody">${esc(r.content)}</div>`:''}
   ${r.images.length?`<div class="imgs">${r.images.map(k=>`<div class="im"><img data-img="${esc(k)}" data-act="view" alt=""></div>`).join('')}</div>`:''}
-  ${r.content?`<div class="btns"><button class="btn" data-act="copyf" data-f="content">${I.copy}复制正文</button></div>`:''}
+  <div class="btns">${r.content?`<button class="btn" data-act="copyf" data-f="content">${I.copy}复制正文</button>`:''}<button class="btn" data-act="longImg">🖼 生成长图</button></div>
   <div class="small" style="margin-top:16px">创建于 ${fmtTime(r.createdAt)} · 修改于 ${fmtTime(r.updatedAt)}</div>`;
 }
 function renderRepoEdit(){
@@ -740,7 +754,7 @@ function renderRepoEdit(){
     <button class="btn pri" style="padding:7px 14px" data-act="rsave">保存</button></div>
   <div class="fg" style="margin-top:8px"><label>标题</label><input data-k="title" value="${esc(d.title)}" placeholder="比如：第一次玩的感受"></div>
   <div class="fg"><label>哪个小手机</label><select data-k="appId"><option value="">不关联收纳盒 / 手动填写</option>${apps.map(a=>`<option value="${a.id}" ${d.appId===a.id?'selected':''}>${a.no?'No.'+esc(a.no)+' ':''}${esc(a.name||'（未命名）')}</option>`).join('')}</select>
-    <input id="appNameIn" data-k="appName" style="margin-top:8px;${d.appId?'display:none':''}" value="${esc(d.appName)}" placeholder="还没收进收纳盒的，直接写名字"></div>
+    <div id="appNameIn" style="${d.appId?'display:none':''}"><input data-k="appName" style="margin-top:8px" value="${esc(d.appName)}" placeholder="还没收进收纳盒的，直接写名字"><select data-k="price" style="margin-top:8px"><option value="">分类（选填）</option>${pricesOf().map(p=>`<option ${d.price===p?'selected':''}>${esc(p)}</option>`).join('')}</select></div></div>
   <div class="fg"><label>日期</label><input type="date" data-k="date" value="${esc(d.date)}"></div>
   <div class="fg"><label>评分（选填）</label><div class="pick">${[1,2,3,4,5].map(n=>`<button type="button" class="chip ${String(d.rating)===String(n)?'on':''}" data-act="pick" data-k="rating" data-v="${n}">${'★'.repeat(n)}</button>`).join('')}</div><input type="hidden" data-k="rating" value="${esc(d.rating)}"></div>
   <div class="fg"><label>正文</label><textarea data-k="content" style="min-height:200px" placeholder="玩下来的感受、好玩的剧情、踩过的坑……">${esc(d.content)}</textarea></div>
@@ -804,8 +818,12 @@ async function secActs(act,el,id){
       if(!confirm(`删除「${t.title||'这篇 Repo'}」和它的图片？此操作无法撤销。`))return true;
       state.repos=state.repos.filter(x=>x.id!==t.id);await save();ui.draft=null;
       history.replaceState({view:'list',sec:ui.sec},'');ui.view='list';ui.id=null;render();toast('已删除');gcImages();return true}
-    case'view':{const k=el.dataset.img;const v=$('#viewer');v.querySelector('img').src=imgCache[k]||el.src;v.classList.add('show');return true}
-    case'closeViewer':$('#viewer').classList.remove('show');return true;
+    case'favTog':{const a=state.apps.find(x=>x.id===ui.id);if(!a)return true;a.fav=!a.fav;await save();renderDetail();toast(a.fav?'已收藏 ♥':'已取消收藏');return true}
+    case'view':{const k=el.dataset.img;openViewer(imgCache[k]||el.src,'机匣-'+Date.now(),false);return true}
+    case'vSave':{const v=$('#viewer');saveImgData(v.querySelector('img').src,v.dataset.name||('机匣-'+Date.now()));return true}
+    case'vShare':{const v=$('#viewer');shareImgData(v.querySelector('img').src,v.dataset.name||('机匣-'+Date.now()));return true}
+    case'longImg':{const r=state.repos.find(x=>x.id===ui.id);if(!r)return true;toast('正在生成长图…');try{const d=await makeLongImage(r);openViewer(d,'机匣Repo-'+(r.title||'').replace(/[\\/:*?"<>|\s]+/g,'').slice(0,20)+'-'+Date.now(),true)}catch(err){toast('生成失败：'+err.message)}return true}
+    case'closeViewer':$('#viewer').classList.remove('show','long');return true;
   }
   return false;
 }
@@ -1033,6 +1051,60 @@ document.addEventListener('click',async e=>{
       localStorage.removeItem(LS_KEY);IDB.clear().catch(()=>{});imgCache={};state.wip=[];state.repos=[];state.apps=[];state.settings=DEF_SET();cryptoKey=null;encSalt=null;ui.locked=false;ui.encBlob=null;history.replaceState({view:'list'},'');ui.view='list';render();toast('已清空');break;
   }
 });
+
+function openViewer(src,name,long){const v=$('#viewer');v.querySelector('img').src=src;v.dataset.name=name;v.classList.toggle('long',!!long);v.scrollTop=0;v.classList.add('show')}
+function extOf(d){return/^data:image\/png/.test(d)?'.png':/^data:image\/webp/.test(d)?'.webp':'.jpg'}
+async function toDataUrl(src){if(/^data:/.test(src))return src;const b=await (await fetch(src)).blob();return await new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(b)})}
+async function saveImgData(src,name){try{const d=await toDataUrl(src);const fn=name+extOf(d);const b64=d.split(',')[1];
+  if(window.JiXia&&JiXia.saveImage&&(!JiXia.canAlbum||JiXia.canAlbum())){JiXia.saveImage(fn,b64);return}
+  if(window.JiXia&&JiXia.saveFile){JiXia.saveFile(fn,d.slice(5,d.indexOf(';')),b64);return}
+  const a=document.createElement('a');a.href=d;a.download=fn;document.body.appendChild(a);a.click();a.remove();toast('已下载，在手机「下载」里能找到')}catch(e){toast('保存失败：'+e.message)}}
+async function shareImgData(src,name){try{const d=await toDataUrl(src);const fn=name+extOf(d);
+  if(window.JiXia&&JiXia.shareImage&&(!JiXia.canAlbum||JiXia.canAlbum())){JiXia.shareImage(fn,d.split(',')[1]);return}
+  const blob=await (await fetch(d)).blob();const file=new File([blob],fn,{type:blob.type});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file]});return}
+  saveImgData(d,name);toast('这个浏览器不支持直接分享，已改为下载')}catch(e){if(e&&e.name==='AbortError')return;toast('分享失败：'+e.message)}}
+function loadImgEl(src){return new Promise((res,rej)=>{const im=new Image();im.onload=()=>res(im);im.onerror=()=>rej(new Error('图片读取失败'));im.src=src})}
+async function makeLongImage(r){
+  const px=theme.skin==='pixel';const W=1080,P=72,CW=W-P*2;
+  const cs=getComputedStyle(document.documentElement);
+  const ink=px?'#3b2d36':(cs.getPropertyValue('--ink').trim()||'#26303c');
+  const mut=px?'#8b7381':'rgba(40,50,60,.6)';const acc=px?'#e58fb1':(theme.accent||'#58779a');
+  const cn='"PingFang SC","Microsoft YaHei","Noto Sans CJK SC","WenQuanYi Micro Hei",sans-serif';
+  const pf=px?'PX,'+cn:cn;
+  try{if(document.fonts)await document.fonts.load('40px PX')}catch(e){}
+  const c=document.createElement('canvas');const x=c.getContext('2d');
+  const wrap=(t,font,maxW)=>{x.font=font;const out=[];for(const para of String(t).split('\n')){if(!para){out.push('');continue}let line='';for(const ch of Array.from(para)){if(x.measureText(line+ch).width>maxW&&line){out.push(line);line=ch}else line+=ch}out.push(line)}return out};
+  const tf='bold 60px '+cn,bf='40px '+cn,mf='32px '+pf;
+  const tl=wrap(r.title||'（无标题）',tf,CW-(px?48:0));
+  const bl=r.content?wrap(r.content,bf,CW-(px?48:0)):[];
+  const imgs=[];for(const k of r.images){try{let v=imgCache[k];if(!v){v=await IDB.get(k);if(v)imgCache[k]=v}if(v)imgs.push(await loadImgEl(v))}catch(e){}}
+  const n=repoAppName(r);const meta=[n?'📱 '+n:'',r.date||'',r.rating?'★'.repeat(+r.rating):''].filter(Boolean).join('   ');
+  const HEAD=px?130:40;let h=HEAD+P;h+=tl.length*82+20;if(meta)h+=60;h+=30;h+=bl.length*68+40;
+  const iw=CW-(px?48:0);const ih=imgs.map(im=>Math.round(im.height*iw/im.width));h+=ih.reduce((a,b)=>a+b+36,0);h+=140;
+  const sc=Math.min(1,30000/h);c.width=Math.round(W*sc);c.height=Math.round(h*sc);x.scale(sc,sc);
+  // background
+  if(px){x.fillStyle='#fbeff4';x.fillRect(0,0,W,h);x.strokeStyle='rgba(233,166,192,.45)';x.lineWidth=2;for(let i=0;i<=W;i+=48){x.beginPath();x.moveTo(i,0);x.lineTo(i,h);x.stroke()}for(let j=0;j<=h;j+=48){x.beginPath();x.moveTo(0,j);x.lineTo(W,j);x.stroke()}}
+  else{const g=x.createLinearGradient(0,0,W*.4,h);g.addColorStop(0,'#eef2f7');g.addColorStop(1,'#d9dee6');x.fillStyle=g;x.fillRect(0,0,W,h)}
+  let y=P;
+  // card
+  const cx=P-(px?0:24),cw=W-2*cx;
+  if(px){x.fillStyle='#4a3842';x.fillRect(cx+10,y+10,cw,h-y-P-10);x.fillStyle='#fffafc';x.fillRect(cx,y,cw,h-y-P-10);x.strokeStyle='#4a3842';x.lineWidth=5;x.strokeRect(cx,y,cw,h-y-P-10);
+    x.fillStyle='#f4c6d7';x.fillRect(cx,y,cw,70);x.fillRect(cx,y+70,cw,0);x.beginPath();x.moveTo(cx,y+70);x.lineTo(cx+cw,y+70);x.stroke();
+    x.fillStyle='#3b2d36';x.font='30px '+pf;x.textBaseline='middle';x.fillText('♥ REPO.EXE',cx+24,y+36);
+    ['#fffafc','#fffafc','#fffafc'].forEach((f,i)=>{const bx=cx+cw-40-i*50;x.fillStyle=f;x.fillRect(bx-16,y+20,32,32);x.strokeStyle='#4a3842';x.lineWidth=4;x.strokeRect(bx-16,y+20,32,32)});
+    x.fillStyle='#3b2d36';x.font='bold 26px '+pf;x.fillText('×',cx+cw-48,y+36);
+    y+=HEAD-P+70;}
+  else{x.fillStyle='rgba(255,255,255,.62)';const rr=36,yy=y,hh=h-y-P-10;x.beginPath();x.moveTo(cx+rr,yy);x.arcTo(cx+cw,yy,cx+cw,yy+hh,rr);x.arcTo(cx+cw,yy+hh,cx,yy+hh,rr);x.arcTo(cx,yy+hh,cx,yy,rr);x.arcTo(cx,yy,cx+cw,yy,rr);x.fill();x.strokeStyle='rgba(255,255,255,.9)';x.lineWidth=3;x.stroke();y+=HEAD}
+  const lx=P+(px?24:0);x.textBaseline='alphabetic';
+  x.fillStyle=ink;x.font=tf;for(const l of tl){y+=70;x.fillText(l,lx,y);y+=12}y+=20;
+  if(meta){x.font=mf;x.fillStyle=acc;x.fillText(meta,lx,y+36);y+=60}
+  x.strokeStyle=px?'#d9bfcb':'rgba(40,50,60,.15)';x.lineWidth=3;if(px)x.setLineDash([10,8]);x.beginPath();x.moveTo(lx,y+8);x.lineTo(lx+iw,y+8);x.stroke();x.setLineDash([]);y+=30;
+  x.fillStyle=ink;x.font=bf;for(const l of bl){y+=54;x.fillText(l,lx,y);y+=14}y+=40;
+  imgs.forEach((im,i)=>{x.drawImage(im,lx,y,iw,ih[i]);if(px){x.strokeStyle='#4a3842';x.lineWidth=4;x.strokeRect(lx,y,iw,ih[i])}y+=ih[i]+36});
+  x.font='28px '+pf;x.fillStyle=mut;x.textAlign='center';x.fillText(px?'— made with 机匣 ♥ —':'— 机匣 · Repo —',W/2,h-P-40);
+  return c.toDataURL('image/png');
+}
 function dl(blob,name){if(window.JiXia&&JiXia.saveFile){const r=new FileReader();r.onload=()=>JiXia.saveFile(name,blob.type||'application/octet-stream',String(r.result).split(',')[1]);r.readAsDataURL(blob);return}const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),3000);toast('已导出')}
 document.addEventListener('input',e=>{
   if(e.target.id==='q'){const v=e.target.value;if(ui.view==='list'&&ui.sec==='wip'){ui.qw=v;renderWipBody()}else if(ui.view==='list'&&ui.sec==='repo'){ui.qr=v;renderRepoBody();hydrateImgs()}else{ui.q=v;renderListBody()}}
